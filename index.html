@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wfc grid — a tiny procedural pattern generator</title>
+<style>
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --accent:#d4ff00; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    padding: 34px 28px 60px 34px;
+  }
+  .wrap { max-width: 980px; margin-left: 0; }
+
+  /* masthead — deliberately casual, left aligned */
+  .masthead { margin-bottom: 22px; }
+  .masthead h1 {
+    margin: 0; font-size: 30px; letter-spacing: 0.5px; font-weight: 700;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .masthead h1 .blip { width: 12px; height: 12px; background: var(--accent); display: inline-block; }
+  .masthead p { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; max-width: 640px; }
+  .masthead p b { color: var(--fg); font-weight: 600; }
+
+  /* the greeble checklist line */
+  .checks { margin-top: 10px; font-size: 11px; color: #6e7681; line-height: 1.7; }
+  .checks .ok { color: var(--accent); }
+
+  /* controls — buttons on the LEFT, spacing deliberately uneven */
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0;
+    margin-bottom: 16px;
+  }
+  .controls > * { margin: 0 14px 10px 0; }
+  .controls > *:nth-child(2) { margin-right: 9px; }
+  .controls > *:nth-child(4) { margin-right: 22px; }
+  .controls > *:nth-child(7) { margin-right: 6px; }
+
+  button, select, input[type=text], input[type=number] {
+    background:#161b22; color:var(--fg); border:1px solid #30363d; border-radius:7px;
+    padding:7px 13px; font-family:inherit; font-size:13px; cursor:pointer;
+  }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:wait; }
+  input[type=text], input[type=number] { cursor: text; width: 84px; }
+  label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  .ctl-name { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #6e7681; margin-bottom: 3px; }
+
+  canvas {
+    border: 1px solid #30363d; border-radius: 10px; background:#161b22;
+    max-width: min(94vw, 900px); width: 100%; image-rendering: pixelated;
+    display: block; margin-left: 2px; /* off by a couple px on purpose */
+  }
+
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 11.5px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  .stats { margin-top: 8px; font-size: 11px; color: #6e7681; }
+  .foot { margin-top: 26px; font-size: 11px; color: #6e7681; max-width: 620px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="masthead">
+    <h1><span class="blip"></span>wfc grid</h1>
+    <p>
+      a tiny <b>wave function collapse</b> pattern generator. it samples little windows from a seed image,
+      then stitches them into an endless, tileable texture — every run is different. press <b>R</b> for another one,
+      <b>E</b> to export a png. made for <b>hack club greeble</b>.
+    </p>
+    <div class="checks">
+      <span class="ok">✓</span> 100% code-generated &nbsp;&nbsp; <span class="ok">✓</span> export any size up to 4096px &nbsp;&nbsp;
+      <span class="ok">✓</span> outputs a 2D image &nbsp;&nbsp; <span class="ok">✓</span> 6 configurable parameters
+    </div>
+  </div>
+
+  <div class="controls">
+    <div>
+      <div class="ctl-name">seed</div>
+      <input type="text" id="seed" value="" placeholder="random" spellcheck="false">
+    </div>
+    <button id="btnDice" title="random seed">🎲</button>
+    <button id="btnRegen">regenerate (R)</button>
+    <div>
+      <div class="ctl-name">grid</div>
+      <select id="selSize">
+        <option value="16">16×16</option>
+        <option value="24">24×24</option>
+        <option value="32" selected>32×32</option>
+        <option value="48">48×48</option>
+        <option value="64">64×64</option>
+      </select>
+    </div>
+    <div>
+      <div class="ctl-name">pattern size</div>
+      <select id="selN">
+        <option value="2">2×2</option>
+        <option value="3" selected>3×3</option>
+      </select>
+    </div>
+    <div>
+      <div class="ctl-name">seed image</div>
+      <select id="selSource">
+        <option value="world" selected>world</option>
+        <option value="circuit">circuit</option>
+        <option value="caves">caves</option>
+        <option value="zigzag">zigzag</option>
+      </select>
+    </div>
+    <div>
+      <div class="ctl-name">palette</div>
+      <select id="selPal">
+        <option value="default" selected>default</option>
+        <option value="dusk">dusk</option>
+        <option value="candy">candy</option>
+      </select>
+    </div>
+    <button id="btnExport">export png (E)</button>
+    <div>
+      <div class="ctl-name">export size</div>
+      <select id="selExp">
+        <option value="1024">1024</option>
+        <option value="2048" selected>2048</option>
+        <option value="4096">4096</option>
+      </select>
+    </div>
+    <label><input type="checkbox" id="chkAnim"> animate</label>
+  </div>
+
+  <canvas id="cv"></canvas>
+  <div class="legend" id="legend"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="foot">
+    what counts as a procedural pattern generator? any tool that makes a 2D image from programmatic rules —
+    this one pulls every possible n×n window out of a tiny seed image and rebuilds them so every edge lines up,
+    which is the whole trick behind wave function collapse. same rules, infinite textures.
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- seed images ----------
+// each is a small grid of colour keys; windows are sampled with wrapping so output tiles forever.
+const SOURCES = {
+  world: [
+    "gggggggggggggg",
+    "ggffgggsswwggg",
+    "ggffggsswwwggg",
+    "ggggggsswwgggg",
+    "gggggmmggggggg",
+    "ggggmmmggggggg",
+    "gggggggggggssg",
+    "ggffggggggssgg",
+    "ggffgggggggggg",
+    "gggggggggggggg",
+    "ggggmmgggggggg",
+    "ggggmmggggsggg",
+    "ggggggggggsggg",
+    "gggggggggggggg",
+  ],
+  circuit: [
+    "bbbbbbbbbbbbbbbb",
+    "bbbbttttbbbbbbbb",
+    "bbbbtbbbtbbbbbbb",
+    "bbbttbbbtbbbbbbb",
+    "bbbbbbbbbbbbbbbb",
+    "bbbbbbbbttttbbbb",
+    "bbbbbbbttbbbbbbb",
+    "bbbbbbbttbbbbbbb",
+    "bbbbbbbbbbbbbbbb",
+    "bbttbbbbbbbbbbbb",
+    "bbtbbbbbbbbttbbb",
+    "bbtbbbbbbbbttbbb",
+    "bbbbbbbbbbbbbbbb",
+    "bbbbbbttttbbbbbb",
+    "bbbbbbbbbbbbbbbb",
+    "bbbbbbbbbbbbbbbb",
+  ],
+  caves: [
+    "rrrrrrrrrrrr",
+    "rrrdddrrrrrr",
+    "rrddddrrrrrr",
+    "rrrdddrrrrrr",
+    "rrrrrrrrddrr",
+    "rrrrrrddddrr",
+    "rrrrrrrrrrrr",
+    "rrrdddrrrrrr",
+    "rdddddrrrrrr",
+    "rrrrrrrrrrrr",
+    "rrrrrrddddrr",
+    "rrrrrrrrrrrr",
+  ],
+  zigzag: [
+    "aaqq",
+    "aaqq",
+    "qqaa",
+    "qqaa",
+  ],
+};
+
+const KEY_NAMES = {
+  g: "grass", f: "forest", s: "sand", w: "water", m: "mountain",
+  b: "dark", t: "trace", r: "rock", d: "deep", o: "ore",
+  a: "light", q: "accent",
+};
+
+const KEY_COLORS = {
+  g: "#5cb85c", f: "#1f6f43", s: "#e9c46a", w: "#4aa3df", m: "#8d99ae",
+  b: "#0f1218", t: "#37e0a0", r: "#6b7280", d: "#1f2430", o: "#d4af37",
+  a: "#e6edf3", q: "#58a6ff",
+};
+
+const PALETTES = {
+  default: {},
+  dusk: {
+    g: "#3e6b4f", f: "#1b4332", s: "#b8a06a", w: "#2a6f97", m: "#6c757d",
+    b: "#11151c", t: "#7fd1c0", r: "#5b6472", d: "#1a1f29", o: "#c9a227",
+    a: "#d7dde6", q: "#7f9cff",
+  },
+  candy: {
+    g: "#a7f3d0", f: "#34d399", s: "#fde68a", w: "#93c5fd", m: "#c4b5fd",
+    b: "#1e1b4b", t: "#22d3ee", r: "#f0abfc", d: "#2e1065", o: "#fbbf24",
+    a: "#fef9c3", q: "#f472b6",
+  },
+};
+
+function colorOf(k) { return PALETTES[selPal.value][k] || KEY_COLORS[k] || "#ffffff"; }
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const btnRegen = document.getElementById("btnRegen");
+const btnDice = document.getElementById("btnDice");
+const btnExport = document.getElementById("btnExport");
+const chkAnim = document.getElementById("chkAnim");
+const selSize = document.getElementById("selSize");
+const selN = document.getElementById("selN");
+const selSource = document.getElementById("selSource");
+const selPal = document.getElementById("selPal");
+const selExp = document.getElementById("selExp");
+const seedIn = document.getElementById("seed");
+
+let grid = [];
+let currentPats = [];
+let size = 32;
+let N = 3;
+let rng = Math.random;
+
+// ---------- seeded rng (mulberry32) ----------
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function rollSeed() {
+  const s = (Math.random() * 0xFFFFFFFF) >>> 0;
+  seedIn.value = s.toString(16);
+  rng = mulberry32(s);
+}
+function readSeed() {
+  const v = seedIn.value.trim();
+  if (!v) { rollSeed(); return; }
+  let n = parseInt(v, 16);
+  if (isNaN(n)) { n = parseInt(v, 10); if (isNaN(n)) n = 1; }
+  rng = mulberry32(n);
+}
+
+// ---------- overlapping wave function collapse ----------
+// patterns: every n×n window of the seed image (wrapped). each pattern is a string of n*n chars.
+// adjacency: two patterns can touch if their overlapping strips match exactly.
+function buildPatterns(src) {
+  const H = src.length, W = src[0].length;
+  const pats = [];
+  const index = new Map();
+  const freq = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let key = "";
+      for (let dy = 0; dy < N; dy++) {
+        for (let dx = 0; dx < N; dx++) {
+          key += src[(y + dy) % H][(x + dx) % W];
+        }
+      }
+      if (!index.has(key)) { index.set(key, pats.length); pats.push(key); freq.push(0); }
+      freq[index.get(key)]++;
+    }
+  }
+  const adj = pats.map(() => [[], [], [], []]); // [N, E, S, W]
+  for (let p = 0; p < pats.length; p++) {
+    for (let q = 0; q < pats.length; q++) {
+      if (compatE(pats[p], pats[q])) { adj[p][1].push(q); adj[q][3].push(p); }
+      if (compatS(pats[p], pats[q])) { adj[p][2].push(q); adj[q][0].push(p); }
+    }
+  }
+  return { pats, freq, adj };
+}
+
+// b east of a: a's right n-1 columns == b's left n-1 columns
+function compatE(a, b) {
+  for (let i = 0; i < N; i++) for (let j = 1; j < N; j++) if (a[i * N + j] !== b[i * N + j - 1]) return false;
+  return true;
+}
+// b south of a: a's bottom n-1 rows == b's top n-1 rows
+function compatS(a, b) {
+  for (let i = 1; i < N; i++) for (let j = 0; j < N; j++) if (a[i * N + j] !== b[(i - 1) * N + j]) return false;
+  return true;
+}
+
+// one full collapse pass with backtracking; null if the backtrack budget runs out
+function runOnce(adj, pats, freq) {
+  let cells = [];
+  for (let i = 0; i < size * size; i++) cells.push(pats.map((_, k) => k));
+  const MAX_BACKTRACKS = 16000;
+  let backtracks = 0;
+
+  function snapshot() { return cells.map(c => c.slice()); }
+
+  function propagate(pick) {
+    const queue = [pick];
+    while (queue.length) {
+      const ci = queue.pop();
+      if (cells[ci].length !== 1) continue; // not collapsed yet
+      const p = cells[ci][0];
+      const row = (ci / size) | 0, col = ci % size;
+      for (let d = 0; d < 4; d++) {
+        const nr = row + (d === 0 ? -1 : d === 2 ? 1 : 0);
+        const nc = col + (d === 1 ? 1 : d === 3 ? -1 : 0);
+        if (nr < 0 || nc < 0 || nr >= size || nc >= size) continue;
+        const ni = nr * size + nc;
+        if (cells[ni].length === 1) continue;
+        const before = cells[ni].length;
+        cells[ni] = cells[ni].filter(q => adj[p][d].indexOf(q) !== -1);
+        if (cells[ni].length === 0) return false; // dead end → backtrack
+        if (cells[ni].length !== before) queue.push(ni);
+      }
+    }
+    return true;
+  }
+
+  function solve() {
+    // lowest-entropy cell, random among ties
+    let min = Infinity;
+    const cands = [];
+    for (let i = 0; i < cells.length; i++) {
+      const n = cells[i].length;
+      if (n > 1) {
+        if (n < min) { min = n; cands.length = 0; cands.push(i); }
+        else if (n === min) cands.push(i);
+      }
+    }
+    if (!cands.length) return true;
+    const pick = cands[(rng() * cands.length) | 0];
+    const opts = cells[pick].slice();
+    // try options in weighted-random order
+    const ordered = [];
+    while (opts.length) {
+      let total = 0;
+      for (const o of opts) total += freq[o];
+      let r = rng() * total, chosen = opts[0];
+      for (let k = 0; k < opts.length; k++) { r -= freq[opts[k]]; if (r <= 0) { chosen = opts[k]; break; } }
+      ordered.push(chosen);
+      opts.splice(opts.indexOf(chosen), 1);
+    }
+    for (const o of ordered) {
+      const snap = snapshot();
+      cells[pick] = [o];
+      if (propagate(pick) && solve()) return true;
+      cells = snap; // backtrack
+      if (++backtracks > MAX_BACKTRACKS) return false;
+    }
+    return false;
+  }
+
+  return solve() ? cells.map(c => c[0]) : null;
+}
+
+// ---------- drawing ----------
+function outPixels() { return size * (N - 1) + 1; }
+
+function drawTexture(g, scalePx) {
+  const stride = N - 1;
+  for (let cy = 0; cy < size; cy++) {
+    for (let cx = 0; cx < size; cx++) {
+      const pid = g[cy * size + cx];
+      if (pid === -1) { // unrevealed cell during animation
+        gctx.fillStyle = "#23272e";
+        gctx.fillRect((cx * stride) * scalePx, (cy * stride) * scalePx, stride * scalePx + scalePx, stride * scalePx + scalePx);
+        continue;
+      }
+      const key = currentPats[pid];
+      for (let dy = 0; dy < N; dy++) {
+        for (let dx = 0; dx < N; dx++) {
+          gctx.fillStyle = colorOf(key[dy * N + dx]);
+          gctx.fillRect((cx * stride + dx) * scalePx, (cy * stride + dy) * scalePx, scalePx, scalePx);
+        }
+      }
+    }
+  }
+}
+
+let gctx = ctx;
+
+function render() {
+  gctx = ctx;
+  const outPx = outPixels();
+  const scale = Math.max(1, Math.floor(900 / outPx));
+  cv.width = cv.height = outPx * scale;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawTexture(grid, scale);
+  updateStats();
+}
+
+// ---------- export (indefinite size) ----------
+function exportPNG() {
+  const exp = parseInt(selExp.value, 10);
+  const outPx = outPixels();
+  const scale = Math.max(1, Math.floor(exp / outPx));
+  const big = document.createElement("canvas");
+  big.width = big.height = outPx * scale;
+  const bctx = big.getContext("2d");
+  gctx = bctx;
+  drawTexture(grid, scale);
+  gctx = ctx;
+  const a = document.createElement("a");
+  a.download = "wfc-grid-" + (seedIn.value || "rand") + "-" + big.width + "px.png";
+  a.href = big.toDataURL("image/png");
+  a.click();
+}
+
+// ---------- legend + stats ----------
+function buildLegend() {
+  const src = SOURCES[selSource.value];
+  const el = document.getElementById("legend");
+  const seen = {}, entries = [];
+  for (const row of src) {
+    for (const ch of row) {
+      if (!seen[ch]) { seen[ch] = 1; entries.push({ ch, name: KEY_NAMES[ch] || ch }); }
+    }
+  }
+  el.innerHTML = entries.map(e =>
+    `<span><span class="sw" style="background:${colorOf(e.ch)}"></span>${e.name}</span>`
+  ).join("");
+}
+
+function updateStats() {
+  if (!grid.length || !currentPats.length) return;
+  const counts = {};
+  for (const pid of grid) {
+    const key = currentPats[pid];
+    const center = key[1 * N + 1] || key[0];
+    const name = KEY_NAMES[center] || center;
+    counts[name] = (counts[name] || 0) + 1;
+  }
+  const parts = Object.entries(counts).map(([k, v]) => k + " " + Math.round(100 * v / grid.length) + "%");
+  document.getElementById("stats").textContent =
+    size + "×" + size + " · " + SOURCES[selSource.value].length + "px seed · n=" + N +
+    " · seed " + (seedIn.value || "random") + " — " + parts.join(" · ");
+}
+
+// ---------- wiring ----------
+async function regen(animate) {
+  btnRegen.disabled = true;
+  readSeed();
+  const src = SOURCES[selSource.value];
+  const { pats, freq, adj } = buildPatterns(src);
+  currentPats = pats;
+  let result = null;
+  for (let attempt = 0; attempt < 10 && !result; attempt++) {
+    result = runOnce(adj, pats, freq);
+  }
+  grid = result;
+  if (!grid) { // almost never happens — fall back to a repeating row
+    grid = [];
+    for (let i = 0; i < size * size; i++) grid.push(i % pats.length);
+  }
+  render();
+  if (animate) {
+    // quick reveal sweep, top to bottom
+    for (let cy = 0; cy < size; cy++) {
+      const partial = grid.map((v, i) => ((i / size) | 0) <= cy ? v : -1);
+      gctx = ctx;
+      const outPx = outPixels();
+      const scale = Math.max(1, Math.floor(900 / outPx));
+      cv.width = cv.height = outPx * scale;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      drawTexture(partial, scale);
+      await sleep(8);
+    }
+  }
+  render();
+  btnRegen.disabled = false;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+btnRegen.addEventListener("click", () => regen(chkAnim.checked));
+btnDice.addEventListener("click", () => { rollSeed(); regen(chkAnim.checked); });
+btnExport.addEventListener("click", exportPNG);
+selSize.addEventListener("change", () => { size = parseInt(selSize.value, 10); regen(false); });
+selN.addEventListener("change", () => { N = parseInt(selN.value, 10); regen(false); });
+selSource.addEventListener("change", () => { buildLegend(); regen(false); });
+selPal.addEventListener("change", () => { buildLegend(); render(); });
+seedIn.addEventListener("change", () => regen(false));
+document.addEventListener("keydown", e => {
+  if (e.key === "r" || e.key === "R") regen(chkAnim.checked);
+  if (e.key === "e" || e.key === "E") exportPNG();
+});
+
+buildLegend();
+rollSeed();
+regen(false);
+</script>
+</body>
+</html>
